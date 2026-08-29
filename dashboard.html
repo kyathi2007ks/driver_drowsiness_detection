@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Driver Drowsiness Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    margin: 0;
+    padding: 30px 40px;
+    background: radial-gradient(circle at 20% 0%, #1a1f3a 0%, #0b0d17 60%);
+    color: #e8e8f0;
+    min-height: 100vh;
+  }
+
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  .header h1 { font-size: 24px; font-weight: 600; margin: 0; letter-spacing: 0.3px; }
+  .header .subtitle { color: #8b8fa8; font-size: 13px; margin-top: 4px; }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #34d399; margin-right: 6px; box-shadow: 0 0 8px #34d399; animation: blink 1.5s infinite; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 18px 32px; border-radius: 16px;
+    font-size: 22px; font-weight: 700; margin: 10px 0 24px;
+    transition: all 0.4s ease;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  .status-badge .icon { font-size: 26px; }
+  .normal        { background: linear-gradient(135deg, #10b981, #059669); }
+  .calibrating   { background: linear-gradient(135deg, #64748b, #475569); }
+  .yawn          { background: linear-gradient(135deg, #fb923c, #ea580c); }
+  .mild_warning  { background: linear-gradient(135deg, #fbbf24, #d97706); color: #1a1a1a; }
+  .alarm         { background: linear-gradient(135deg, #f87171, #dc2626); animation: pulseAlarm 0.8s infinite; }
+  .no_face       { background: linear-gradient(135deg, #4b5563, #374151); }
+  @keyframes pulseAlarm {
+    0%, 100% { transform: scale(1); box-shadow: 0 8px 24px rgba(220,38,38,0.4); }
+    50% { transform: scale(1.03); box-shadow: 0 8px 36px rgba(220,38,38,0.7); }
+  }
+
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin-bottom: 28px; }
+  .metric-box {
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .metric-label { font-size: 12px; color: #8b8fa8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+  .metric-value { font-size: 28px; font-weight: 700; }
+  .metric-value.accent { color: #7dd3fc; }
+
+  .chart-card {
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 24px;
+  }
+  .chart-card h3 { margin: 0 0 12px; font-size: 14px; color: #b8bcd0; font-weight: 600; }
+  #earChart { width: 100%; height: 140px; display: block; }
+
+  .log-card {
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+  .log-card h3 { margin: 0 0 14px; font-size: 14px; color: #b8bcd0; font-weight: 600; }
+  #log { max-height: 240px; overflow-y: auto; }
+  .log-entry { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 14px; }
+  .log-entry .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .log-entry .time { color: #6b7089; font-size: 12px; min-width: 70px; }
+  .dot-alarm { background: #f87171; }
+  .dot-mild_warning { background: #fbbf24; }
+  .dot-yawn { background: #fb923c; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <h1>Driver Drowsiness Monitor</h1>
+    <div class="subtitle"><span class="live-dot"></span>Live on-device monitoring - no cloud dependency</div>
+  </div>
+</div>
+
+<div id="statusBadge" class="status-badge calibrating">
+  <span class="icon" id="statusIcon">&#9678;</span>
+  <span id="statusText">Connecting...</span>
+</div>
+
+<div class="metrics">
+  <div class="metric-box">
+    <div class="metric-label">Eye openness (EAR)</div>
+    <div class="metric-value" id="earValue">--</div>
+  </div>
+  <div class="metric-box">
+    <div class="metric-label">Mouth openness (MAR)</div>
+    <div class="metric-value" id="marValue">--</div>
+  </div>
+  <div class="metric-box">
+    <div class="metric-label">Calibrated baseline</div>
+    <div class="metric-value" id="baselineValue">--</div>
+  </div>
+  <div class="metric-box">
+    <div class="metric-label">Total alerts</div>
+    <div class="metric-value accent" id="alertCount">0</div>
+  </div>
+</div>
+
+<div class="chart-card">
+  <h3>Eye openness trend (last 30s)</h3>
+  <canvas id="earChart"></canvas>
+</div>
+
+<div class="log-card">
+  <h3>Session log</h3>
+  <div id="log"></div>
+</div>
+
+<script>
+const STATUS_LABELS = {
+  "calibrating": "Calibrating...",
+  "normal": "Alert / Normal",
+  "mild_warning": "Mild drowsiness warning",
+  "alarm": "Drowsy - Alarm",
+  "yawn": "Yawn detected",
+  "no_face": "No face detected",
+  "starting": "Starting..."
+};
+const STATUS_ICONS = {
+  "calibrating": "&#9678;",
+  "normal": "&#10003;",
+  "mild_warning": "&#9888;",
+  "alarm": "&#9888;",
+  "yawn": "&#128564;",
+  "no_face": "&#128065;",
+  "starting": "&#9678;"
+};
+
+const earHistory = [];
+const MAX_POINTS = 60;
+
+function drawChart() {
+  const canvas = document.getElementById("earChart");
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = 140 * dpr;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const w = rect.width, h = 140;
+
+  ctx.clearRect(0, 0, w, h);
+
+  const gridColor = "rgba(255,255,255,0.06)";
+  ctx.strokeStyle = gridColor;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = (h / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  if (earHistory.length < 2) return;
+
+  const maxVal = 0.4;
+  const points = earHistory.map((v, i) => ({
+    x: (i / (MAX_POINTS - 1)) * w,
+    y: h - (Math.min(v, maxVal) / maxVal) * h
+  }));
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, h);
+  gradient.addColorStop(0, "rgba(125, 211, 252, 0.35)");
+  gradient.addColorStop(1, "rgba(125, 211, 252, 0.02)");
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, h);
+  points.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.lineTo(points[points.length - 1].x, h);
+  ctx.closePath();
+  ctx.fillStyle = gradient;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  points.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.strokeStyle = "#7dd3fc";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+async function pollStatus() {
+  try {
+    const res = await fetch("http://localhost:5000/status");
+    const data = await res.json();
+
+    const badge = document.getElementById("statusBadge");
+    badge.className = "status-badge " + data.status;
+    document.getElementById("statusText").textContent = STATUS_LABELS[data.status] || data.status;
+    document.getElementById("statusIcon").innerHTML = STATUS_ICONS[data.status] || "&#9678;";
+
+    document.getElementById("earValue").textContent = data.ear.toFixed(3);
+    document.getElementById("marValue").textContent = data.mar.toFixed(3);
+    document.getElementById("baselineValue").textContent = data.baseline_ear.toFixed(3);
+    document.getElementById("alertCount").textContent = data.alert_count;
+
+    earHistory.push(data.ear);
+    if (earHistory.length > MAX_POINTS) earHistory.shift();
+    drawChart();
+
+    const logDiv = document.getElementById("log");
+    logDiv.innerHTML = data.session_log
+      .slice().reverse()
+      .map(entry => `<div class="log-entry"><span class="dot dot-${entry.status}"></span><span class="time">${entry.time}</span><span>${STATUS_LABELS[entry.status] || entry.status}</span></div>`)
+      .join("");
+  } catch (err) {
+    document.getElementById("statusText").textContent = "API not reachable - is app.py running?";
+  }
+}
+
+window.addEventListener("resize", drawChart);
+setInterval(pollStatus, 1000);
+pollStatus();
+</script>
+
+</body>
+</html>
